@@ -1,0 +1,22 @@
+{
+  "name": "lettersin",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Letters In: application deadlines and the recommendation letters each one is waiting on. Idea from Sergio Ibarra. Built with Claude.",
+  "scripts": {
+    "test": "node --test test/core.test.mjs",
+    "ios:sync": "npx cap sync ios"
+  },
+  "dependencies": {
+    "@capacitor/app": "^8.1.2",
+    "@capacitor/core": "~8.3.7",
+    "@capacitor/filesystem": "~8.1.6",
+    "@capacitor/ios": "~8.3.7",
+    "@capacitor/local-notifications": "^8.3.1",
+    "@capacitor/preferences": "~8.0.2",
+    "@capacitor/share": "~8.0.3"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "~8.3.7"
+  }
+}

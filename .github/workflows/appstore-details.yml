@@ -1,0 +1,63 @@
+# Uploads the App Store product page (description, keywords, URLs, categories, screenshots) with fastlane.
+# Runs when anything in fastlane/ changes, or by hand from the Actions tab. It never submits for review.
+name: App Store details
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ["fastlane/**", ".github/workflows/appstore-details.yml"]
+
+jobs:
+  deliver:
+    runs-on: ubuntu-latest
+    env:
+      HAVE_KEY: ${{ secrets.ASC_KEY_P8 != '' }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: "3.3"
+
+      - name: Install fastlane
+        if: env.HAVE_KEY == 'true'
+        run: gem install fastlane --no-document
+
+      - name: Write the API key
+        if: env.HAVE_KEY == 'true'
+        env:
+          KID: ${{ secrets.ASC_KEY_ID }}
+          ISS: ${{ secrets.ASC_ISSUER_ID }}
+          P8: ${{ secrets.ASC_KEY_P8 }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/keys"
+          python3 - "$RUNNER_TEMP/keys/api_key.json" <<'PY'
+          import os,re,sys,json,textwrap
+          body=re.sub(r"[^A-Za-z0-9+/=]","",re.sub(r"-----(BEGIN|END)[^-]*-----","",os.environ["P8"]))
+          key="-----BEGIN PRIVATE KEY-----\n"+"\n".join(textwrap.wrap(body,64))+"\n-----END PRIVATE KEY-----\n"
+          json.dump({"key_id":os.environ["KID"].strip(),"issuer_id":os.environ["ISS"].strip(),"key":key,"in_house":False},open(sys.argv[1],"w"))
+          PY
+          chmod 600 "$RUNNER_TEMP/keys/api_key.json"
+
+      - name: Upload text and screenshots to App Store Connect
+        if: env.HAVE_KEY == 'true'
+        run: |
+          fastlane deliver \
+            --api_key_path "$RUNNER_TEMP/keys/api_key.json" \
+            --app_identifier io.github.sergioi1.lettersin \
+            --platform ios \
+            --app_version 1.0 \
+            --metadata_path fastlane/metadata \
+            --screenshots_path fastlane/screenshots \
+            --skip_binary_upload true \
+            --skip_app_version_update true \
+            --overwrite_screenshots true \
+            --submit_for_review false \
+            --run_precheck_before_submit false \
+            --force true
+
+      - name: Remove the API key
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/keys"

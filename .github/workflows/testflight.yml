@@ -1,0 +1,150 @@
+# Builds the iPhone app with Xcode 27 (iOS 27 SDK, required by Apple from April 2027) on GitHub's xcode-27 runner and uploads it to TestFlight.
+# Runs on every push to main that changes the app, or by hand from the Actions tab ("Run workflow").
+# Needs 4 repository secrets (Settings → Secrets and variables → Actions):
+#   APPLE_TEAM_ID   your 10-character Team ID (developer.apple.com → Membership)
+#   ASC_KEY_ID      App Store Connect API key ID
+#   ASC_ISSUER_ID   App Store Connect issuer ID
+#   ASC_KEY_P8      the full text of the AuthKey_XXXX.p8 file (key role: Admin)
+name: TestFlight
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ["web/**", "ios/**", "package.json", "capacitor.config.json", ".github/workflows/testflight.yml"]
+
+concurrency:
+  group: testflight
+  cancel-in-progress: false
+
+jobs:
+  ios:
+    runs-on: xcode-27
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Use the newest stable Xcode
+        uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: latest-stable
+
+      - name: Show Xcode version
+        run: xcodebuild -version
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Build the web app into the iOS project
+        run: |
+          npm ci
+          npm test
+          npx cap sync ios
+
+      - name: Check secrets are set
+        env:
+          TEAM: ${{ secrets.APPLE_TEAM_ID }}
+          KID: ${{ secrets.ASC_KEY_ID }}
+          ISS: ${{ secrets.ASC_ISSUER_ID }}
+          P8: ${{ secrets.ASC_KEY_P8 }}
+        run: |
+          t(){ printf '%s' "$1" | tr -d '[:space:]'; }
+          TEAM=$(t "$TEAM"); KID=$(t "$KID"); ISS=$(t "$ISS")
+          for v in "$TEAM" "$KID" "$ISS"; do [ -n "$v" ] && echo "::add-mask::$v"; done
+          bad=""
+          [ ${#TEAM} -eq 10 ] || bad="$bad APPLE_TEAM_ID(should be 10 characters, is ${#TEAM})"
+          [ ${#KID} -eq 10 ] || bad="$bad ASC_KEY_ID(should be 10 characters, is ${#KID})"
+          [ ${#ISS} -eq 36 ] || bad="$bad ASC_ISSUER_ID(should be 36 characters, is ${#ISS})"
+          [ -n "$P8" ] || bad="$bad ASC_KEY_P8(empty)"
+          if [ -z "$TEAM$KID$ISS$P8" ]; then echo "::warning::No Apple secrets yet: checking that the app compiles, not uploading."; echo "UPLOAD=no" >> "$GITHUB_ENV"; exit 0; fi
+          if [ -n "$bad" ]; then echo "::error::Check these secrets:$bad"; exit 1; fi
+          echo "UPLOAD=yes" >> "$GITHUB_ENV"
+          echo "TEAM=$TEAM" >> "$GITHUB_ENV"; echo "KID=$KID" >> "$GITHUB_ENV"; echo "ISS=$ISS" >> "$GITHUB_ENV"
+          echo "Secrets look the right shape."
+
+      - name: Write the API key
+        if: env.UPLOAD == 'yes'
+        env:
+          P8: ${{ secrets.ASC_KEY_P8 }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/keys"
+          # Rebuild a clean .p8 no matter how it was pasted (missing line breaks, Windows line endings, no header).
+          printf '%s' "$P8" | python3 -c '
+          import sys,re,textwrap
+          raw=sys.stdin.read()
+          body=re.sub(r"-----(BEGIN|END)[^-]*-----","",raw)
+          body=re.sub(r"[^A-Za-z0-9+/=]","",body)
+          print("key body length:",len(body),file=sys.stderr)
+          if len(body)<100: sys.exit("ASC_KEY_P8 looks too short. Paste the whole AuthKey_XXXX.p8 file.")
+          open(sys.argv[1],"w").write("-----BEGIN PRIVATE KEY-----\n"+"\n".join(textwrap.wrap(body,64))+"\n-----END PRIVATE KEY-----\n")
+          ' "$RUNNER_TEMP/keys/AuthKey.p8"
+          chmod 600 "$RUNNER_TEMP/keys/AuthKey.p8"
+
+      - name: Archive (unsigned; signing happens at upload)
+        run: |
+          set -o pipefail
+          xcodebuild archive \
+            -project ios/App/App.xcodeproj \
+            -scheme App \
+            -configuration Release \
+            -destination "generic/platform=iOS" \
+            -archivePath "$RUNNER_TEMP/LettersIn.xcarchive" \
+            DEVELOPMENT_TEAM="${TEAM:-}" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CURRENT_PROJECT_VERSION=${{ github.run_number }} \
+            | tee "$RUNNER_TEMP/archive.log" | grep -E "error:|ARCHIVE (SUCCEEDED|FAILED)" || true
+          test -d "$RUNNER_TEMP/LettersIn.xcarchive" || { echo "::error::Archive failed, see the log artifact"; exit 1; }
+
+      - name: Test the API key with Apple
+        if: env.UPLOAD == 'yes'
+        run: |
+          python3 -m pip install --quiet --break-system-packages pyjwt cryptography 2>/dev/null || python3 -m pip install --quiet pyjwt cryptography
+          python3 - <<'PY'
+          import jwt,time,os,urllib.request,json,sys
+          key=open(os.environ["RUNNER_TEMP"]+"/keys/AuthKey.p8").read()
+          try:
+              tok=jwt.encode({"iss":os.environ["ISS"],"iat":int(time.time()),"exp":int(time.time())+600,"aud":"appstoreconnect-v1"},key,algorithm="ES256",headers={"kid":os.environ["KID"],"typ":"JWT"})
+          except Exception as e:
+              sys.exit(f"::error::The .p8 text is not a valid Apple key ({e}). Re-paste ASC_KEY_P8.")
+          req=urllib.request.Request("https://api.appstoreconnect.apple.com/v1/apps?filter[bundleId]=io.github.sergioi1.lettersin",headers={"Authorization":"Bearer "+tok})
+          try:
+              d=json.load(urllib.request.urlopen(req))
+              print("Apple accepted the key. Apps found for this bundle ID:",len(d.get("data",[])))
+              if not d.get("data"): sys.exit("::error::Key works, but no App Store Connect app uses io.github.sergioi1.lettersin.")
+          except urllib.error.HTTPError as e:
+              msg={401:"Apple rejected the key: ASC_KEY_ID does not match the .p8 file, or ASC_ISSUER_ID is wrong.",403:"The key works but its role is too low. Make an Admin key."}.get(e.code,"HTTP "+str(e.code))
+              sys.exit("::error::"+msg)
+          PY
+
+      - name: Sign and upload to TestFlight
+        if: env.UPLOAD == 'yes'
+        run: |
+          set -o pipefail
+          sed "s/__TEAM_ID__/$TEAM/" ios/ci/ExportOptions.plist > "$RUNNER_TEMP/ExportOptions.plist"
+          xcodebuild -exportArchive \
+            -archivePath "$RUNNER_TEMP/LettersIn.xcarchive" \
+            -exportOptionsPlist "$RUNNER_TEMP/ExportOptions.plist" \
+            -exportPath "$RUNNER_TEMP/export" \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath "$RUNNER_TEMP/keys/AuthKey.p8" \
+            -authenticationKeyID "$KID" \
+            -authenticationKeyIssuerID "$ISS" \
+            | tee "$RUNNER_TEMP/export.log"
+          echo "Uploaded build ${{ github.run_number }}. It shows up in TestFlight after Apple finishes processing (usually 5–20 minutes)."
+
+      - name: Save logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: xcode-logs
+          path: |
+            ${{ runner.temp }}/archive.log
+            ${{ runner.temp }}/export.log
+          if-no-files-found: ignore
+
+      - name: Remove the API key
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/keys"

@@ -1,0 +1,27 @@
+An application only counts once the letters are in. Letters In tracks your deadlines and who still owes each program a recommendation letter.
+
+For summer research, scholarships, fellowships, grad school and anything else that asks for letters.
+
+SEE WHAT'S STILL MISSING
+• Every program shows its days left and one envelope per letter it needs. Filled in means the letter is in.
+• Submitted but still missing a letter? It stays on your list until it's really finished.
+
+ADD PROGRAMS FAST
+• Paste a program's web page or email. Letters In looks for the deadline, time zone and number of letters, and shows you the sentence it used so you can check it.
+• Already have a spreadsheet? Paste the whole thing.
+
+TIME ZONES, HANDLED
+• Set the deadline the way the program lists it and see what time that is for you.
+
+MAKE IT EASY ON YOUR LETTER WRITERS
+• One list per person, earliest deadline first.
+• Ready-to-edit emails to ask, remind, or send the full list. You send them from your own email.
+• A PDF checklist they can print.
+
+REMINDERS THAT KNOW WHAT'S LEFT
+• Pick how many days ahead to hear about each deadline.
+• Missing letters get their own reminders.
+
+Export to your calendar or a spreadsheet anytime. No account, no ads, no tracking, no AI. Everything is saved on your phone.
+
+Idea from Sergio Ibarra. Built with Claude.

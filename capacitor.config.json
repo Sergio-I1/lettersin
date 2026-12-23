@@ -1,0 +1,10 @@
+{
+  "appId": "io.github.sergioi1.lettersin",
+  "appName": "Letters In",
+  "webDir": "web",
+  "ios": {
+    "contentInset": "never",
+    "backgroundColor": "#eef1f0",
+    "scheme": "Letters In"
+  }
+}
