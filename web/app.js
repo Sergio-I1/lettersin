@@ -6,11 +6,21 @@
   const blank = () => ({ me: "", programs: [], people: [], days: [14, 7, 3, 1], remind: false });
   const S = Object.assign(blank(), await H.load() || {});
   let tab = "programs", timer;
-  const save = () => { if (!H.save(S)) toast("Your phone is out of space, so that didn't save."); clearTimeout(timer); timer = setTimeout(() => H.remind(S.remind ? C.reminders(S.programs, S.people, S.days, now()) : []), 600); };
+  const save = () => { if (!H.save(S)) toast("Your phone is out of space, so that didn't save."); clearTimeout(timer); timer = setTimeout(() => H.remind(S.remind && !S.sample ? C.reminders(S.programs, S.people, S.days, now()) : []), 600); };
   let tt; const toast = m => { const t = $("#toast"); t.textContent = m; t.classList.add("on"); clearTimeout(tt); tt = setTimeout(() => t.classList.remove("on"), 2800); };
   const person = id => S.people.find(x => x.id === id);
   const n = (x, w) => `${x} ${w}${x === 1 ? "" : "s"}`;
   const fresh = o => ({ id: uid(), name: "", url: "", due: null, letterDue: null, need: 2, letters: [], tasks: [], how: "", notes: "", sent: false, result: "", ...o });
+
+  /* ---------- test run: made-up programs, clearly marked, gone in one tap ---------- */
+  function testRun() {
+    const day = d => ({ date: C.iso(new Date(now() + d * C.DAY)), time: "23:59", tz: "America/New_York" }), a = "sampler", b = "sampleo";
+    Object.assign(S, { sample: true, people: [{ id: a, name: "Dr. Rivera", email: "rivera@example.edu" }, { id: b, name: "Dr. Okafor", email: "okafor@example.edu" }],
+      programs: [["Nanofabrication Summer Scholars", 5, 2, [[a, 3], [b, 1]], true, 4], ["Coastal Sensors REU", 9, 2, [[a, 2], [b, 3]], false, 2], ["Tissue Engineering REU", 21, 2, [[a, 3], [b, 3]], true, 4], ["Rehabilitation Robotics REU", 34, 1, [[a, 0]], false, 1], ["Bioimaging Fellowship", 48, 3, [[a, 0], [b, 0]], false, 0]]
+        .map(([name, d, need, l, sent, k], i) => fresh({ id: "sample" + i, name, due: day(d), need, letters: l.map(([who, state]) => ({ who, state })), sent, tasks: C.TASKS.map((t, j) => ({ t, ok: j < k })) })) });
+    save(); go("programs");
+  }
+  function endTest() { Object.assign(S, { sample: false, programs: [], people: [] }); save(); go("programs"); toast("Test run cleared. This list is yours now."); }
 
   /* ---------- sheets ---------- */
   let back;
@@ -40,8 +50,8 @@
     const g = C.groups(S.programs, now()), act = [...g.late, ...g.week, ...g.month, ...g.later, ...g.nodate], el = $("#page");
     if (!S.programs.length) {
       el.innerHTML = `<h1>Letters In</h1><p style="margin-top:12px">An application only counts once the letters are in. Add your programs and see what each one is still waiting on.</p>
-        <button class="btn" id="e1" style="margin-top:22px">Paste a program page</button><button class="btn q" id="e2">Paste my whole spreadsheet</button><button class="btn q" id="e3">Type one in</button>`;
-      $("#e1").onclick = () => paste(); $("#e2").onclick = table; $("#e3").onclick = () => edit(fresh(), true); return;
+        <button class="btn" id="e1" style="margin-top:22px">Paste a program page</button><button class="btn q" id="e2">Paste my whole spreadsheet</button><button class="btn q" id="e3">Type one in</button><button class="lk" id="e4" style="display:block;margin:14px auto 0">Try it with made-up programs</button>`;
+      $("#e4").onclick = testRun; $("#e1").onclick = () => paste(); $("#e2").onclick = table; $("#e3").onclick = () => edit(fresh(), true); return;
     }
     const wait = act.filter(p => p.sent), soon = act.filter(p => { const l = C.moment(C.letterDue(p)); return C.lettersLeft(p) && l != null && l > now() && C.daysTo(l, now()) <= 10; });
     const un = S.programs.filter(p => !p.result && p.letters.length < p.need);
@@ -140,7 +150,7 @@
     };
   }
   function addMenu() { const s = sheet("Add a program", `<div style="padding-top:14px"><button class="btn" id="e1">Paste a program page</button><button class="btn q" id="e2">Paste my whole spreadsheet</button><button class="btn q" id="e3">Type one in</button></div>`, { short: 1, close: "Cancel" }); s.querySelector("#e1").onclick = paste; s.querySelector("#e2").onclick = table; s.querySelector("#e3").onclick = () => edit(fresh(), true); }
-  async function askRemind() { if (!H.native || S.remind || S.asked) return; S.asked = true; S.remind = await H.allowed(true); save(); if (S.remind) toast("Reminders are on. Change them in Settings."); }
+  async function askRemind() { if (!H.native || S.remind || S.asked || S.sample) return; S.asked = true; S.remind = await H.allowed(true); save(); if (S.remind) toast("Reminders are on. Change them in Settings."); }
 
   /* ---------- letter writers ---------- */
   function peoplePage() {
@@ -193,7 +203,9 @@
     $("#wp").onclick = () => { const c = sheet("Erase everything?", `<p style="margin:16px 4px">${n(S.programs.length, "program")} and ${n(S.people.length, "letter writer")} will be erased from this device. This can't be undone.</p><button class="btn" id="y">Erase everything</button><button class="btn q" id="k">Keep my list</button>`, { short: 1, close: "Back" }); c.querySelector("#k").onclick = close; c.querySelector("#y").onclick = () => { Object.keys(S).forEach(k => delete S[k]); Object.assign(S, blank()); save(); close(); go("programs"); }; };
   }
 
-  function render() { const y = $("#page").scrollTop; ({ programs: programsPage, people: peoplePage, settings: settingsPage })[tab](); $("#page").scrollTop = y; const a = $("#add"); a.hidden = tab === "settings" || (tab === "programs" && !S.programs.length); a.textContent = tab === "people" ? "Add letter writer" : "Add program"; a.onclick = tab === "people" ? () => editPerson() : addMenu; document.querySelectorAll("#tabs button").forEach(b => { b.classList.toggle("on", b.dataset.t === tab); b.setAttribute("aria-current", b.dataset.t === tab ? "page" : "false"); }); }
+  function render() { const y = $("#page").scrollTop; ({ programs: programsPage, people: peoplePage, settings: settingsPage })[tab]();
+    if (S.sample) { const d = document.createElement("div"); d.className = "box t"; d.id = "try"; d.style.margin = "0 auto 16px"; d.innerHTML = '<b>Test run.</b> These programs are made up. <button class="lk" style="min-height:44px">Clear them and start mine</button>'; $("#page").prepend(d); d.querySelector("button").onclick = endTest; }
+    $("#page").scrollTop = y; const a = $("#add"); a.hidden = tab === "settings" || (tab === "programs" && !S.programs.length); a.textContent = tab === "people" ? "Add letter writer" : "Add program"; a.onclick = tab === "people" ? () => editPerson() : addMenu; document.querySelectorAll("#tabs button").forEach(b => { b.classList.toggle("on", b.dataset.t === tab); b.setAttribute("aria-current", b.dataset.t === tab ? "page" : "false"); }); }
   function go(t) { tab = t; $("#page").scrollTop = 0; render(); $("#page").scrollTop = 0; }
   document.querySelectorAll("#tabs button").forEach(b => b.onclick = () => go(b.dataset.t));
   render(); H.onTap(id => { const p = S.programs.find(o => o.id === id); if (p) view(p); }); H.onResume(() => { if ($("#sheet").hidden) render(); }); window.__S = S;

@@ -1,5 +1,7 @@
 An application only counts once the letters are in. Letters In tracks your deadlines and who still owes each program a recommendation letter.
 
+Not sure yet? Tap "Try it with made-up programs" for a test run, then clear it in one tap.
+
 For summer research, scholarships, fellowships, grad school and anything else that asks for letters.
 
 SEE WHAT'S STILL MISSING
