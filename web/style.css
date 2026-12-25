@@ -31,3 +31,10 @@ pre.mail{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;font-size:16px
 #toast{position:fixed;left:50%;bottom:calc(136px + var(--bot));transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:11px 18px;border-radius:12px;font-weight:560;opacity:0;transition:.2s;pointer-events:none;z-index:20;width:max-content;max-width:88vw;text-align:center}#toast.on{opacity:1}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 .item.lk{padding:13px 14px}
+
+.two{display:flex;background:var(--tint);border-radius:12px;padding:3px;margin-top:18px}.two button{flex:1;min-height:44px;border-radius:10px;text-align:center;font-weight:620;color:var(--main)}.two [aria-pressed=true]{background:var(--card);box-shadow:0 1px 3px rgba(0,0,0,.14)}
+.cal{margin-top:14px;padding:6px 8px 12px}.calh{display:flex;align-items:center;justify-content:space-between}.calh button{width:48px;height:48px;font-size:28px;color:var(--main);text-align:center}
+.days7{display:grid;grid-template-columns:repeat(7,1fr);text-align:center}.days7 em{font-style:normal;font-size:13px;font-weight:600;color:var(--soft);padding-bottom:4px}
+.days7 button{height:48px;border-radius:11px;text-align:center;font-variant-numeric:tabular-nums}.days7 button span{display:block;line-height:1.2}.days7 .today span{color:var(--main);font-weight:800}.days7 [aria-pressed=true]{background:var(--tint)}
+.days7 i{display:flex;gap:3px;justify-content:center;height:8px;margin-top:3px}u.a,u.l{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--main);box-sizing:border-box}u.l{background:none;border:2px solid var(--warn)}.key{margin:8px 6px 0}
+#show button{padding:9px 11px;font-size:15px}

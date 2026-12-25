@@ -55,3 +55,19 @@ test("PDF opens, and calendar and CSV are well formed", () => {
   assert.equal((C.ics(list, now).match(/BEGIN:VEVENT/g) || []).length, 4); assert.match(C.ics(list, now), /DTEND:20261230T220000Z/);
   assert.equal(C.csv([P({ name: 'A, "b"' })], []).split("\r\n")[1].startsWith('"A, ""b"""'), true); assert.match(C.csv([P({ name: "=1+1" })], []), /'=1\+1/);
 });
+test("calendar puts each deadline on the right day for the reader", () => {
+  const e = C.events([P({ due: D("2027-01-11", "00:30", "America/New_York"), letterDue: D("2027-01-14") }), P({ due: D("2027-01-05"), sent: true, letters: [{ who: "a", state: 1 }] }), P({ due: D("2027-01-05"), result: "Accepted" }), P({})]);
+  assert.deepEqual(Object.fromEntries(Object.entries(e).map(([k, v]) => [k, v.map(x => x.kind)])), { "2027-01-10": ["app"], "2027-01-14": ["letter"], "2027-01-05": ["letter"] });
+});
+test("search ignores accents and finds letter writers", () => {
+  const l = list.concat(P({ id: "9", name: "Other", need: 0, sent: true }));
+  assert.equal(C.search(l, [dr], "nunez soon", "").length, 1); assert.equal(C.search(l, [dr], "", "").length, 5); assert.equal(C.search(l, [dr], "", "letters").length, 4); assert.equal(C.search(l, [dr], "", "unsent").length, 4);
+});
+test("copy for next year starts clean and leaves the old one alone", () => {
+  const p = P({ due: D("2028-02-29"), sent: true, result: "Not this time", tasks: [{ t: "CV", ok: true }], letters: [{ who: "a", state: 3, nudged: 5 }] }), c = C.nextYear(p, "new");
+  assert.deepEqual([c.id, c.due.date, c.sent, c.result, c.tasks[0].ok, c.letters[0]], ["new", "2029-02-28", false, "", false, { who: "a", state: 0 }]); assert.equal(p.letters[0].state, 3); assert.equal(p.tasks[0].ok, true);
+});
+test("thank-you email reports results; reminder history only counts open letters", () => {
+  const l = [P({ name: "A", result: "Accepted", letters: [{ who: "a", state: 3 }] }), P({ name: "B", letters: [{ who: "a", state: 3, nudged: 99 }] }), P({ name: "C", letters: [{ who: "a", state: 1, nudged: 7 }] })];
+  const m = C.email("thanks", dr, l, "Sam", now); assert.match(m.body, /A: I got in\n- B: still waiting to hear/); assert.doesNotMatch(m.body, /- C/); assert.equal(C.lastNudge(dr, l), 7);
+});

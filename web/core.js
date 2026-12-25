@@ -149,9 +149,17 @@
     return programs.filter(p => !p.result).flatMap(p => p.letters.filter(l => l.who === person.id).map(l => ({ p, l, due: letterDue(p), at: moment(letterDue(p)) })))
       .sort((a, b) => (a.at ?? Infinity) - (b.at ?? Infinity));
   }
+  // Where things stand, for thanking someone once their letters are in
+  function thanks(person, programs) { return programs.filter(p => p.letters.some(l => l.who === person.id && l.state === 3)); }
+  // Most recent reminder to this person about letters that are still open
+  const lastNudge = (person, programs) => Math.max(0, ...programs.filter(p => !p.result).flatMap(p => p.letters.filter(l => l.who === person.id && l.state < 3).map(l => l.nudged || 0)));
   function email(kind, person, programs, me, now) {
     const all = jobs(person, programs, now), row = j => `- ${j.p.name}\n  Due: ${j.at == null ? "date not set yet" : stated(j.due)}${j.p.url ? "\n  " + j.p.url : ""}${j.p.how ? "\n  How to send it: " + j.p.how : ""}`;
     const hi = `Hi ${person.name},\n\n`, bye = `\n\nThank you,\n${me || ""}`.trimEnd() + "\n", n = x => `${x.length} ${x.length === 1 ? "program" : "programs"}`;
+    if (kind === "thanks") {
+      const t = thanks(person, programs), good = t.filter(p => p.result === "Accepted"), said = p => ({ Accepted: "I got in", Waitlisted: "waitlisted", "Not this time": "not this time", Withdrew: "I withdrew" })[p.result] || "still waiting to hear";
+      return { ids: t.map(p => p.id), subject: good.length ? "Good news, and thank you" : "Thank you for my recommendation letters", body: `${hi}Thank you for writing ${t.length === 1 ? "a letter" : t.length + " letters"} for me. I know it takes real time, and I'm grateful.\n\nHere is where things stand:\n\n${t.map(p => `- ${p.name}: ${said(p)}`).join("\n")}${bye}` };
+    }
     if (kind === "ask") {
       const j = all.filter(x => x.l.state === 0);
       return { ids: j.map(x => x.p.id), subject: "Would you be willing to write me a recommendation letter?", body: `${hi}I'm applying to ${n(j)} and I'd like to ask if you would be comfortable writing me a strong recommendation letter.\n\nHere ${j.length === 1 ? "it is" : "they are, earliest deadline first"}:\n\n${j.map(row).join("\n\n")}\n\nI can send my resume, transcript and statement, and anything else that would help. If the timing doesn't work or you'd rather not, I completely understand.${bye}` };
@@ -195,6 +203,32 @@
     return s + `xref\n0 ${o.length + 1}\n0000000000 65535 f \n${at.map(k => String(k).padStart(10, "0") + " 00000 n \n").join("")}trailer<</Size ${o.length + 1}/Root 1 0 R>>\nstartxref\n${xr}\n%%EOF`;
   }
 
+  /* ---------- month view, search, next year ---------- */
+  function events(programs) {
+    const out = {}, put = (t, p, kind) => { const k = iso(new Date(t)); (out[k] ||= []).push({ p, kind, at: t }); };
+    for (const p of programs) {
+      if (p.result) continue;
+      const a = moment(p.due), l = moment(letterDue(p)), left = lettersLeft(p);
+      if (a != null && !p.sent) put(a, p, "app");
+      if (l != null && left && (p.sent || iso(new Date(l)) !== iso(new Date(a ?? 0)))) put(l, p, "letter");
+    }
+    return out;
+  }
+  const plain = s => String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  function search(programs, people, text, show) {
+    const w = plain(text).split(/\s+/).filter(Boolean);
+    return programs.filter(p => {
+      if (show === "letters" && (p.result || !lettersLeft(p))) return false;
+      if (show === "unsent" && (p.result || p.sent)) return false;
+      const hay = plain([p.name, p.notes, p.how, p.result, ...p.letters.map(l => people.find(x => x.id === l.who)?.name)].join(" "));
+      return w.every(x => hay.includes(x));
+    });
+  }
+  function nextYear(p, id) {
+    const up = d => { if (!d) return null; const [y, m, day] = d.date.split("-"); const date = `${+y + 1}-${m}-${day}`; return { ...d, date: validDate(date) ? date : `${+y + 1}-02-28` }; };
+    return { ...p, id, due: up(p.due), letterDue: up(p.letterDue), letters: p.letters.map(l => ({ who: l.who, state: 0 })), tasks: p.tasks.map(t => ({ t: t.t, ok: false })), sent: false, result: "", check: true };
+  }
+
   /* ---------- reminders, calendar, backup ---------- */
   function reminders(programs, people, days, now) {
     const out = [], nm = id => people.find(x => x.id === id)?.name;
@@ -219,5 +253,5 @@
     const q = s => { s = String(s ?? ""); if (/^[=+\-@]/.test(s)) s = "'" + s; return /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; }, d = x => x && validDate(x.date) ? `${x.date} ${x.time}${x.tz ? " " + zoneName(x.tz) : ""}` : "";
     return [["Program", "Deadline", "Letter deadline", "Letters needed", "Letters in", "Letter writers", "Submitted", "Result", "Link", "Notes"], ...programs.map(p => [p.name, d(p.due), d(p.letterDue), p.need, lettersIn(p), p.letters.map(l => `${people.find(x => x.id === l.who)?.name}: ${LETTER[l.state]}`).join("; "), p.sent ? "yes" : "no", p.result || "", p.url, p.notes])].map(r => r.map(q).join(",")).join("\r\n");
   }
-  root.Core = { DAY, ZONES, LETTER, TASKS, zoneName, iso, validDate, moment, daysTo, lettersIn, lettersLeft, letterDue, done, next, sortPrograms, groups, readPage, readTable, jobs, email, pdf, reminders, ics, csv, stated, fmtDay, fmtTime };
+  root.Core = { DAY, ZONES, LETTER, TASKS, zoneName, iso, validDate, moment, daysTo, lettersIn, lettersLeft, letterDue, done, next, sortPrograms, groups, events, search, nextYear, thanks, lastNudge, readPage, readTable, jobs, email, pdf, reminders, ics, csv, stated, fmtDay, fmtTime };
 })(typeof window !== "undefined" ? window : globalThis);

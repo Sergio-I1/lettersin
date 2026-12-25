@@ -9,6 +9,7 @@
   const save = () => { if (!H.save(S)) toast("Your phone is out of space, so that didn't save."); clearTimeout(timer); timer = setTimeout(() => H.remind(S.remind && !S.sample ? C.reminders(S.programs, S.people, S.days, now()) : []), 600); };
   let tt; const toast = m => { const t = $("#toast"); t.textContent = m; t.classList.add("on"); clearTimeout(tt); tt = setTimeout(() => t.classList.remove("on"), 2800); };
   const person = id => S.people.find(x => x.id === id);
+  const dayText = t => C.fmtDay(t, C.daysTo(t, now()) > 200 || C.daysTo(t, now()) < -200); // add the year when it could be misread
   const n = (x, w) => `${x} ${w}${x === 1 ? "" : "s"}`;
   const fresh = o => ({ id: uid(), name: "", url: "", due: null, letterDue: null, need: 2, letters: [], tasks: [], how: "", notes: "", sent: false, result: "", ...o });
 
@@ -41,7 +42,7 @@
     if (p.result) return esc(p.result);
     if (x.kind === "done") return "Submitted, all letters in";
     if (x.at == null) return "No deadline set";
-    const when = `${C.fmtDay(x.at)}, ${C.fmtTime(x.at)}`, left = C.lettersLeft(p);
+    const when = `${dayText(x.at)}, ${C.fmtTime(x.at)}`, left = C.lettersLeft(p);
     if (x.kind === "letter") return `<b class="${x.late ? "bad" : "warn"}">${n(left, "letter")} ${x.late ? (left > 1 ? "were due" : "was due") : "due"}</b> ${when}`;
     return `${x.late ? '<b class="bad">Was due</b>' : "Due"} ${when}`;
   }
@@ -54,24 +55,48 @@
       $("#e4").onclick = testRun; $("#e1").onclick = () => paste(); $("#e2").onclick = table; $("#e3").onclick = () => edit(fresh(), true); return;
     }
     const wait = act.filter(p => p.sent), soon = act.filter(p => { const l = C.moment(C.letterDue(p)); return C.lettersLeft(p) && l != null && l > now() && C.daysTo(l, now()) <= 10; });
-    const un = S.programs.filter(p => !p.result && p.letters.length < p.need);
-    const sec = (t, l) => l.length ? `<h3>${t}</h3><div class="card">${l.map(item).join("")}</div>` : "";
+    const un = S.programs.filter(p => !p.result && p.letters.length < p.need), many = S.programs.length >= 8;
     el.innerHTML = `<h1>${act.length ? n(act.length, "application") + " open" : "Everything is in"}</h1>
       <p class="soft" style="margin-top:4px">${g.done.length} finished${wait.length ? `, ${wait.length} submitted but still waiting on letters` : ""}</p>
       ${soon.length ? `<button class="box w" id="soon" style="display:block;width:100%"><span class="b">${n(soon.reduce((t, p) => t + C.lettersLeft(p), 0), "letter")} due in the next 10 days</span><br><span class="sm">See who to remind</span></button>` : ""}
       ${un.length ? `<p class="sm soft" style="margin-top:12px">${un.length === 1 ? esc(un[0].name) + " needs" : un.length + " programs need"} another letter writer.</p>` : ""}
-      ${sec("Past the deadline", g.late)}${sec("Next 7 days", g.week)}${sec("Next 31 days", g.month)}${sec("Later", g.later)}${sec("No date yet", g.nodate)}${sec("Finished", g.done)}${sec("Heard back", g.closed)}`;
+      <div class="two" id="mode"><button data-v="list" aria-pressed="${!cal}">List</button><button data-v="cal" aria-pressed="${cal}">Calendar</button></div>
+      ${many && !cal ? `<input class="f" id="find" type="search" placeholder="Search programs or people" aria-label="Search programs or people" value="${esc(find)}" autocomplete="off" style="margin-top:12px"><div class="seg" id="show" style="margin-top:10px">${[["", "All"], ["letters", "Missing letters"], ["unsent", "Not submitted"]].map(([v, t]) => `<button data-v="${v}" aria-pressed="${show === v}">${t}</button>`).join("")}</div>` : ""}<div id="res"></div>`;
     $("#soon")?.addEventListener("click", () => go("people"));
-    el.querySelectorAll("[data-p]").forEach(b => b.onclick = () => view(S.programs.find(p => p.id === b.dataset.p)));
+    seg($("#mode"), v => { cal = v === "cal"; render(); });
+    if (cal) return month();
+    if (many) { $("#find").oninput = e => { find = e.target.value; list(); }; seg($("#show"), v => { show = v; list(); }); } else find = show = "";
+    list();
+  }
+  let cal = false, find = "", show = "", at = null, day = null;
+  const wire = box => box.querySelectorAll("[data-p]").forEach(b => b.onclick = () => view(S.programs.find(p => p.id === b.dataset.p)));
+  function list() {
+    const hit = C.search(S.programs, S.people, find, show), g = C.groups(hit, now()), sec = (t, l) => l.length ? `<h3>${t}</h3><div class="card">${l.map(item).join("")}</div>` : "";
+    $("#res").innerHTML = sec("Past the deadline", g.late) + sec("Next 7 days", g.week) + sec("Next 31 days", g.month) + sec("Later", g.later) + sec("No date yet", g.nodate) + sec("Finished", g.done) + sec("Heard back", g.closed) || `<p class="soft" style="margin:26px 4px">Nothing matches. Try fewer words or choose All.</p>`;
+    wire($("#res"));
+  }
+  function month() {
+    const t = new Date(now()), ev = C.events(S.programs), today = C.iso(t);
+    if (!at) { const f = new Date((Object.keys(ev).sort().find(k => k >= today) || today) + "T12:00"); at = new Date(f.getFullYear(), f.getMonth(), 1); }
+    const y = at.getFullYear(), m = at.getMonth(), size = new Date(y, m + 1, 0).getDate(), lead = new Date(y, m, 1).getDay();
+    const key = d => C.iso(new Date(y, m, d)); if (!day || !day.startsWith(key(1).slice(0, 7))) day = Array.from({ length: size }, (_, i) => key(i + 1)).find(k => ev[k] && k >= today) || (key(1).slice(0, 7) === today.slice(0, 7) ? today : key(1));
+    const cell = d => { const k = key(d), e = ev[k] || [], a = e.filter(x => x.kind === "app").length, l = e.length - a; return `<button data-d="${k}" class="${k === today ? "today" : ""}" aria-pressed="${k === day}" aria-label="${C.fmtDay(new Date(y, m, d))}${a ? `, ${n(a, "deadline")}` : ""}${l ? `, ${n(l, "letter deadline")}` : ""}"><span>${d}</span><i>${a ? '<u class="a"></u>' : ""}${l ? '<u class="l"></u>' : ""}</i></button>`; };
+    const picked = ev[day] || [];
+    $("#res").innerHTML = `<div class="card cal"><div class="calh"><button id="pm" aria-label="Previous month">‹</button><b>${at.toLocaleDateString("en-US", { month: "long", year: "numeric" })}</b><button id="nm2" aria-label="Next month">›</button></div><div class="days7">${["S", "M", "T", "W", "T", "F", "S"].map(d => `<em>${d}</em>`).join("")}${"<s></s>".repeat(lead)}${Array.from({ length: size }, (_, i) => cell(i + 1)).join("")}</div><p class="sm soft key"><u class="a"></u> Application due &nbsp; <u class="l"></u> Letters due</p></div>
+      <h3>${C.fmtDay(new Date(day + "T12:00"))}</h3>${picked.length ? `<div class="card">${picked.sort((a, b) => a.at - b.at).map(x => item(x.p)).join("")}</div>` : `<p class="soft" style="margin:0 4px">Nothing due.</p>`}`;
+    const move = d => { at = new Date(y, m + d, 1); day = null; month(); };
+    $("#pm").onclick = () => move(-1); $("#nm2").onclick = () => move(1);
+    $("#res").querySelectorAll("[data-d]").forEach(b => b.onclick = () => { day = b.dataset.d; month(); $(`[data-d="${day}"]`).focus({ preventScroll: true }); }); wire($("#res"));
   }
 
-  function dueText(due) { const t = C.moment(due); if (t == null) return ""; const local = `${C.fmtDay(t)}, ${C.fmtTime(t)}`; const [, m, d] = due.date.split("-").map(Number), w = new Date(t); return due.tz && (w.getDate() !== d || C.fmtTime(t) !== C.fmtTime(new Date(2020, 0, 1, ...due.time.split(":").map(Number)))) ? `${local} your time <span class="soft">(${C.stated(due)})</span>` : local; }
+  function dueText(due) { const t = C.moment(due); if (t == null) return ""; const local = `${dayText(t)}, ${C.fmtTime(t)}`; const [, m, d] = due.date.split("-").map(Number), w = new Date(t); return due.tz && (w.getDate() !== d || C.fmtTime(t) !== C.fmtTime(new Date(2020, 0, 1, ...due.time.split(":").map(Number)))) ? `${local} your time <span class="soft">(${C.stated(due)})</span>` : local; }
   function view(p) {
     const x = C.next(p, now()), l = p.letterDue && C.moment(p.letterDue), left = C.lettersLeft(p), url = safeUrl(p.url);
     const s = sheet(p.name, `
       ${p.sent && left && !p.result ? `<div class="box ${x.late ? "x" : "w"}"><b>Not finished yet.</b> You submitted, but ${n(left, "letter")} ${left === 1 ? "is" : "are"} still missing.</div>` : ""}
+      ${p.check ? '<div class="box w"><b>These dates are last year\'s, moved up a year.</b> Check the program\'s page, then tap Edit program and save.</div>' : ""}
       <h3>Deadline</h3><div class="card"><div class="item"><span class="g"><span>${p.due ? dueText(p.due) : "Not set"}</span>${l ? `<span class="sm" style="margin-top:4px">Letters: ${dueText(p.letterDue)}</span>` : ""}</span>${dayBox(x)}</div>${url ? `<a class="item" href="${esc(url)}" target="_blank" rel="noopener">Open the program page</a>` : ""}</div>
-      <h3>Letters: ${C.lettersIn(p)} of ${p.need} in</h3><div class="card">${p.letters.map((k, i) => `<div class="item"><span class="g"><span class="nm">${esc(person(k.who)?.name)}</span></span><button class="st s${k.state}" data-l="${i}">${C.LETTER[k.state]}</button></div>`).join("")}<button class="item lk" id="al" style="padding:0 14px">${p.letters.length ? "Add another letter writer" : "Choose who's writing"}</button></div>
+      <h3>Letters: ${C.lettersIn(p)} of ${p.need} in</h3><div class="card">${p.letters.map((k, i) => `<div class="item"><span class="g"><span class="nm">${esc(person(k.who)?.name)}</span>${past(k)}</span><button class="st s${k.state}" data-l="${i}">${C.LETTER[k.state]}</button></div>`).join("")}<button class="item lk" id="al" style="padding:0 14px">${p.letters.length ? "Add another letter writer" : "Choose who's writing"}</button></div>
       <h3>Your part</h3><div class="card">${p.tasks.map((t, i) => `<button class="item" role="checkbox" aria-checked="${t.ok}" data-k="${i}"><span class="tick">✓</span><span class="g">${esc(t.t)}</span></button>`).join("")}<button class="item" role="checkbox" aria-checked="${p.sent}" id="sent"><span class="tick">✓</span><span class="g b">I submitted it</span></button></div>
       ${p.notes || p.how ? `<h3>Notes</h3><div class="card"><div class="item" style="white-space:pre-wrap;display:block">${p.how ? `How letters are sent: ${esc(p.how)}\n` : ""}${esc(p.notes)}</div></div>` : ""}
       <h3>Result</h3><div class="seg" id="res">${["", "Accepted", "Waitlisted", "Not this time", "Withdrew"].map(r => `<button data-v="${r}" aria-pressed="${p.result === r}">${r || "Waiting"}</button>`).join("")}</div>
@@ -83,10 +108,11 @@
     s.querySelector("#al").onclick = () => choose(p); s.querySelector("#ed").onclick = () => edit(p);
     seg(s.querySelector("#res"), v => { p.result = v; again(); });
   }
+  const past = k => { const t = k.state === 3 ? "" : k.nudged ? "Reminded " + C.fmtDay(k.nudged) : k.asked ? "Asked " + C.fmtDay(k.asked) : ""; return t ? `<span class="sm soft">${t}</span>` : ""; };
   function letterState(p, i) {
     const k = p.letters[i], w = person(k.who);
     const s = sheet(w.name, `<p class="soft" style="margin:12px 4px">For ${esc(p.name)}</p><div class="card">${C.LETTER.map((t, j) => `<button class="item" data-s="${j}" aria-checked="${k.state === j}" role="radio"><span class="tick">✓</span><span class="g">${t}</span></button>`).join("")}</div><button class="btn d" id="rm" style="margin-top:14px">Remove from this program</button>`, { short: 1, close: "Back", after: () => view(p) });
-    s.querySelectorAll("[data-s]").forEach(b => b.onclick = () => { k.state = +b.dataset.s; save(); close(); });
+    s.querySelectorAll("[data-s]").forEach(b => b.onclick = () => { k.state = +b.dataset.s; if (k.state === 1 && !k.asked) k.asked = now(); save(); close(); if (k.state === 3 && C.done(p)) toast("All letters are in. This one is finished."); });
     s.querySelector("#rm").onclick = () => { p.letters.splice(i, 1); save(); close(); };
   }
   function choose(p) {
@@ -110,7 +136,7 @@
       <label for="ur">Link</label><input class="f" id="ur" inputmode="url" autocapitalize="off" value="${esc(p.url)}" placeholder="https://">
       <label for="hw">How letters are sent</label><input class="f" id="hw" maxlength="160" value="${esc(p.how)}" placeholder="They get a link from ETAP">
       <label for="no">Notes</label><textarea class="f" id="no">${esc(p.notes)}</textarea>
-      <button class="btn" id="ok" style="margin-top:22px">${isNew ? "Add program" : "Save changes"}</button>${isNew ? "" : '<button class="btn d" id="del">Delete program</button>'}`, { close: "Cancel", after: isNew ? null : () => S.programs.includes(p) && view(p) });
+      <button class="btn" id="ok" style="margin-top:22px">${isNew ? "Add program" : "Save changes"}</button>${isNew ? "" : '<button class="btn q" id="yr">Copy for next year</button><button class="btn d" id="del">Delete program</button>'}`, { close: "Cancel", after: isNew ? null : () => S.programs.includes(p) && view(p) });
     const q = i => s.querySelector(i), read = k => q(`#${k}d`).value ? { date: q(`#${k}d`).value, time: q(`#${k}t`).value || "23:59", tz: q(`#${k}z`).value } : null;
     let need = p.need, tasks = p.tasks.map(t => ({ ...t })), who = p.letters.map(l => l.who);
     const mine = () => { const t = C.moment(read("a")); q("#mine").textContent = t == null || !q("#az").value ? "" : `That's ${C.fmtDay(t)} at ${C.fmtTime(t)} for you.`; };
@@ -123,10 +149,11 @@
       const name = q("#nm").value.trim(); if (!name) { q("#nm").focus(); return toast("Give it a name first."); }
       let url = q("#ur").value.trim(); if (url && !/^https?:\/\//i.test(url)) url = "https://" + url;
       const ot = q("#ot").value.trim(); if (ot && !tasks.some(t => t.t === ot)) tasks.push({ t: ot, ok: false });
-      Object.assign(p, { name, due: read("a"), letterDue: read("l"), need, tasks, url, how: q("#hw").value.trim(), notes: q("#no").value.trim() });
+      delete p.check; Object.assign(p, { name, due: read("a"), letterDue: read("l"), need, tasks, url, how: q("#hw").value.trim(), notes: q("#no").value.trim() });
       if (isNew) { p.letters = who.map(w => ({ who: w, state: 0 })); S.programs.push(p); $("#sheet").after = () => view(p); }
       save(); close(); askRemind();
     };
+    q("#yr")?.addEventListener("click", () => { const c = C.nextYear(p, uid()); S.programs.push(c); save(); $("#sheet").after = () => { view(c); toast("Copied. Check the new dates on the program's page."); }; close(); });
     q("#del")?.addEventListener("click", () => { const c = sheet("Delete this program?", `<p style="margin:16px 4px">${esc(p.name)} and its letter tracking will be gone. This can't be undone.</p><button class="btn" id="y">Delete program</button><button class="btn q" id="k">Keep it</button>`, { short: 1, close: "Back", after: () => view(p) }); c.querySelector("#k").onclick = close; c.querySelector("#y").onclick = () => { S.programs = S.programs.filter(o => o !== p); save(); c.after = null; close(); toast("Program deleted"); }; });
   }
 
@@ -156,9 +183,9 @@
   function peoplePage() {
     const el = $("#page");
     el.innerHTML = `<h1>Letter writers</h1>${S.people.length ? "" : `<p style="margin-top:12px">Add the people writing for you. Letters In keeps one list per person and writes the email for you.</p>`}` + S.people.map(w => ({ w, j: C.jobs(w, S.programs, now()) })).sort((a, b) => (a.j.find(x => x.l.state < 3)?.at ?? Infinity) - (b.j.find(x => x.l.state < 3)?.at ?? Infinity)).map(({ w, j }) => {
-      const open = j.filter(x => x.l.state < 3), first = open.find(x => x.at != null), ask = C.email("ask", w, S.programs, S.me, now()).ids.length, rem = C.email("remind", w, S.programs, S.me, now()).ids.length;
+      const open = j.filter(x => x.l.state < 3), first = open.find(x => x.at != null), ask = C.email("ask", w, S.programs, S.me, now()).ids.length, rem = C.email("remind", w, S.programs, S.me, now()).ids.length, last = C.lastNudge(w, S.programs), recent = last && C.daysTo(last, now()) > -3, ty = C.thanks(w, S.programs).length;
       return `<div class="card" style="margin-top:16px"><button class="item" data-w="${w.id}"><span class="g"><span class="nm" style="font-size:19px">${esc(w.name)}</span><span class="sm soft">${j.length ? `${j.length - open.length} of ${j.length} letters in` : "No programs yet"}${first ? `. Next due ${C.fmtDay(first.at)}` : ""}</span></span>${first && first.at < now() + 10 * C.DAY ? dayBox({ at: first.at, late: first.at < now() }) : ""}</button>
-        ${open.length ? `<div style="padding:0 14px 14px">${ask ? `<button class="btn" data-m="ask" data-w2="${w.id}">Ask about ${n(ask, "program")}</button>` : ""}${rem ? `<button class="btn" data-m="remind" data-w2="${w.id}">Remind about ${n(rem, "letter")}</button>` : ""}<button class="btn q" data-m="list" data-w2="${w.id}">Send the full list</button></div>` : ""}</div>`;
+        ${open.length ? `<div style="padding:0 14px 14px">${ask ? `<button class="btn" data-m="ask" data-w2="${w.id}">Ask about ${n(ask, "program")}</button>` : ""}${rem ? `<button class="btn ${recent ? "q" : ""}" data-m="remind" data-w2="${w.id}">Remind about ${n(rem, "letter")}</button>` : ""}${last && rem ? `<p class="sm soft" style="margin:8px 2px">Last reminded ${C.fmtDay(last)}.${recent ? " Give them a couple of days." : ""}</p>` : ""}<button class="btn q" data-m="list" data-w2="${w.id}">Send the full list</button></div>` : ty ? `<div style="padding:0 14px 14px"><button class="btn q" data-m="thanks" data-w2="${w.id}">Send a thank-you</button></div>` : ""}</div>`;
     }).join("");
     el.querySelectorAll("[data-w]").forEach(b => b.onclick = () => editPerson(person(b.dataset.w)));
     el.querySelectorAll("[data-m]").forEach(b => b.onclick = () => mail(b.dataset.m, person(b.dataset.w2)));
@@ -166,11 +193,11 @@
   function mail(kind, w) {
     if (!S.me) return name(() => mail(kind, w));
     const m = C.email(kind, w, S.programs, S.me, now());
-    const s = sheet({ ask: "Ask for a letter", remind: "Send a reminder", list: "Send the full list" }[kind], `<p class="sm soft" style="margin:14px 4px 8px">This opens in your email app, where you can change it before you send it.</p><pre class="mail"><b>${esc(m.subject)}</b>\n\n${esc(m.body)}</pre><button class="btn" id="go" style="margin-top:16px">Open in email</button><button class="btn q" id="cp">Copy the text</button><button class="btn q" id="pd">Share a PDF checklist</button>`, { close: "Cancel" });
-    const sent = () => { if (kind !== "ask") return; const c = sheet("Did you send it?", `<p style="margin:14px 4px">If you did, ${n(m.ids.length, "program")} will change to “Asked”.</p><button class="btn" id="y">Yes, I sent it</button><button class="btn q" id="no">Not yet</button>`, { short: 1, close: "Close" }); c.querySelector("#no").onclick = close; c.querySelector("#y").onclick = () => { S.programs.forEach(p => m.ids.includes(p.id) && p.letters.forEach(l => { if (l.who === w.id && l.state === 0) l.state = 1; })); save(); close(); }; };
+    const s = sheet({ ask: "Ask for a letter", remind: "Send a reminder", list: "Send the full list", thanks: "Send a thank-you" }[kind], `<p class="sm soft" style="margin:14px 4px 8px">This opens in your email app, where you can change it before you send it.</p><pre class="mail"><b>${esc(m.subject)}</b>\n\n${esc(m.body)}</pre><button class="btn" id="go" style="margin-top:16px">Open in email</button><button class="btn q" id="cp">Copy the text</button>${kind === "thanks" ? "" : '<button class="btn q" id="pd">Share a PDF checklist</button>'}`, { close: "Cancel" });
+    const sent = () => { if (kind !== "ask" && kind !== "remind") return; const c = sheet("Did you send it?", `<p style="margin:14px 4px">${kind === "ask" ? `If you did, ${n(m.ids.length, "program")} will change to “Asked”.` : "If you did, I'll note the date so you don't remind them twice."}</p><button class="btn" id="y">Yes, I sent it</button><button class="btn q" id="no">Not yet</button>`, { short: 1, close: "Close" }); c.querySelector("#no").onclick = close; c.querySelector("#y").onclick = () => { S.programs.forEach(p => m.ids.includes(p.id) && p.letters.forEach(l => { if (l.who !== w.id || l.state === 3) return; if (kind === "remind") l.nudged = now(); else if (l.state === 0) { l.state = 1; l.asked = now(); } })); save(); close(); }; };
     s.querySelector("#go").onclick = () => { H.mail(w.email, m); sent(); };
     s.querySelector("#cp").onclick = async () => { const ok = await H.copy(m.subject + "\n\n" + m.body); toast(ok ? "Copied" : "Couldn't copy. Press and hold the text instead."); if (ok) sent(); };
-    s.querySelector("#pd").onclick = async () => { if (await H.file("Letters for " + (S.me || "me").replace(/[^\p{L}\d .-]/gu, "") + ".pdf", C.pdf(w, S.programs, S.me, now()), "application/pdf", true) === "failed") toast("Couldn't make the PDF. Try again."); };
+    if (kind !== "thanks") s.querySelector("#pd").onclick = async () => { if (await H.file("Letters for " + (S.me || "me").replace(/[^\p{L}\d .-]/gu, "") + ".pdf", C.pdf(w, S.programs, S.me, now()), "application/pdf", true) === "failed") toast("Couldn't make the PDF. Try again."); };
   }
   function name(then) { const s = sheet("Your name", `<label for="me">How you sign your emails</label><input class="f" id="me" maxlength="60" autocomplete="name"><button class="btn" id="ok" style="margin-top:16px">Continue</button>`, { short: 1, close: "Cancel" }); s.querySelector("#ok").onclick = () => { const v = s.querySelector("#me").value.trim(); if (!v) return s.querySelector("#me").focus(); S.me = v; save(); then(); }; }
   function editPerson(w) {
@@ -199,7 +226,7 @@
     const give = async (...a) => { if (!S.programs.length) return toast("Add a program first."); if (await H.file(...a) === "failed") toast("Couldn't make that file. Try again."); };
     $("#ic").onclick = () => give("Application deadlines.ics", C.ics(S.programs, now()), "text/calendar"); $("#cs").onclick = () => give("Applications.csv", "\ufeff" + C.csv(C.sortPrograms(S.programs, now()), S.people), "text/csv"); $("#bk").onclick = () => give(`Letters In backup ${C.iso(new Date())}.json`, JSON.stringify({ app: "lettersin", ...S }), "application/json");
     $("#rs").onclick = () => $("#fl").click();
-    $("#fl").onchange = async e => { let d; try { d = JSON.parse(await e.target.files[0].text()); } catch (x) { } e.target.value = ""; if (d?.app !== "lettersin" || !Array.isArray(d.programs) || !Array.isArray(d.people)) return toast("That isn't a Letters In backup."); const c = sheet("Restore this backup?", `<p style="margin:16px 4px">It has ${n(d.programs.length, "program")} and will replace the ${S.programs.length} here now.</p><button class="btn" id="y">Replace my list</button><button class="btn q" id="k">Cancel</button>`, { short: 1, close: "Back" }); c.querySelector("#k").onclick = close; c.querySelector("#y").onclick = () => { const ids = new Set(d.people.map(w => w.id)); Object.assign(S, blank(), { me: String(d.me || ""), people: d.people.map(w => ({ id: String(w.id), name: String(w.name), email: String(w.email || "") })), programs: d.programs.map(p => fresh({ ...p, letters: (p.letters || []).filter(l => ids.has(l.who)).map(l => ({ who: String(l.who), state: Math.min(3, Math.max(0, l.state | 0)) })), need: Math.min(9, Math.max(0, p.need | 0)), tasks: (p.tasks || []).map(t => ({ t: String(t.t), ok: !!t.ok })), id: /^[a-z0-9]+$/.test(p.id) ? p.id : uid() })), remind: S.remind }); save(); close(); toast("Backup restored"); }; };
+    $("#fl").onchange = async e => { let d; try { d = JSON.parse(await e.target.files[0].text()); } catch (x) { } e.target.value = ""; if (d?.app !== "lettersin" || !Array.isArray(d.programs) || !Array.isArray(d.people)) return toast("That isn't a Letters In backup."); const c = sheet("Restore this backup?", `<p style="margin:16px 4px">It has ${n(d.programs.length, "program")} and will replace the ${S.programs.length} here now.</p><button class="btn" id="y">Replace my list</button><button class="btn q" id="k">Cancel</button>`, { short: 1, close: "Back" }); c.querySelector("#k").onclick = close; c.querySelector("#y").onclick = () => { const ids = new Set(d.people.map(w => w.id)); Object.assign(S, blank(), { me: String(d.me || ""), people: d.people.map(w => ({ id: String(w.id), name: String(w.name), email: String(w.email || "") })), programs: d.programs.map(p => fresh({ ...p, letters: (p.letters || []).filter(l => ids.has(l.who)).map(l => ({ who: String(l.who), state: Math.min(3, Math.max(0, l.state | 0)), ...(l.asked > 0 ? { asked: +l.asked } : {}), ...(l.nudged > 0 ? { nudged: +l.nudged } : {}) })), need: Math.min(9, Math.max(0, p.need | 0)), tasks: (p.tasks || []).map(t => ({ t: String(t.t), ok: !!t.ok })), id: /^[a-z0-9]+$/.test(p.id) ? p.id : uid() })), remind: S.remind }); save(); close(); toast("Backup restored"); }; };
     $("#wp").onclick = () => { const c = sheet("Erase everything?", `<p style="margin:16px 4px">${n(S.programs.length, "program")} and ${n(S.people.length, "letter writer")} will be erased from this device. This can't be undone.</p><button class="btn" id="y">Erase everything</button><button class="btn q" id="k">Keep my list</button>`, { short: 1, close: "Back" }); c.querySelector("#k").onclick = close; c.querySelector("#y").onclick = () => { Object.keys(S).forEach(k => delete S[k]); Object.assign(S, blank()); save(); close(); go("programs"); }; };
   }
 

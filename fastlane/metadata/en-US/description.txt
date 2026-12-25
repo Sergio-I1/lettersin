@@ -6,6 +6,7 @@ For summer research, scholarships, fellowships, grad school and anything else th
 
 SEE WHAT'S STILL MISSING
 • Every program shows its days left and one envelope per letter it needs. Filled in means the letter is in.
+• Switch to a calendar to see what's due each day, or search a long list by program or person.
 • Submitted but still missing a letter? It stays on your list until it's really finished.
 
 ADD PROGRAMS FAST
@@ -18,11 +19,15 @@ TIME ZONES, HANDLED
 MAKE IT EASY ON YOUR LETTER WRITERS
 • One list per person, earliest deadline first.
 • Ready-to-edit emails to ask, remind, or send the full list. You send them from your own email.
+• It remembers when you last reminded someone, so you don't nag.
+• A thank-you email that tells them how everything turned out.
 • A PDF checklist they can print.
 
 REMINDERS THAT KNOW WHAT'S LEFT
 • Pick how many days ahead to hear about each deadline.
 • Missing letters get their own reminders.
+
+Applying again? Copy a program for next year and it starts fresh.
 
 Export to your calendar or a spreadsheet anytime. No account, no ads, no tracking, no AI. Everything is saved on your phone.
 
