@@ -1,0 +1,34 @@
+# Opens the app on a simulated iPhone and takes pictures of it. Run by hand.
+name: Simulator check
+on: workflow_dispatch
+jobs:
+  sim:
+    runs-on: xcode-27
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm ci && npx cap sync ios
+      - name: Build and open
+        run: |
+          set -eo pipefail
+          mkdir -p out
+          xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath dd CODE_SIGNING_ALLOWED=NO build > out/build.log 2>&1 || { tail -40 out/build.log; exit 1; }
+          ID=$(xcrun simctl list devices available -j | python3 -c "import json,sys;d=json.load(sys.stdin)['devices'];print([x['udid'] for k,v in sorted(d.items()) if 'iOS' in k for x in v if __import__('re').fullmatch(r'iPhone \d+( Pro)?',x['name'])][-1])")
+          xcrun simctl list devices | grep "$ID"
+          xcrun simctl boot "$ID"; xcrun simctl bootstatus "$ID" -b >/dev/null
+          APP=$(ls -d dd/Build/Products/Debug-iphonesimulator/*.app | head -1)
+          xcrun simctl install "$ID" "$APP"
+          sleep 10
+          xcrun simctl launch --stdout="$PWD/out/console.log" --stderr="$PWD/out/err.log" "$ID" io.github.sergioi1.lettersin || echo LAUNCH_FAILED
+          sleep 30
+          echo "RUNNING: $(xcrun simctl spawn "$ID" launchctl list | grep -c sergioi1.lettersin || true)"
+          xcrun simctl io "$ID" screenshot out/home.png
+          sips -Z 1000 -s format jpeg -s formatOptions 55 out/home.png --out out/home.jpg >/dev/null
+          echo IMGSTART; base64 -i out/home.jpg | fold -w 200; echo IMGEND
+          echo CONSOLE; cat out/console.log out/err.log | cut -c1-300 | head -80
+          echo CRASH; for f in $(ls -t ~/Library/Logs/DiagnosticReports/*.ips 2>/dev/null | head -2); do echo "$f"; head -c 9000 "$f"; done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: simulator, path: out }
